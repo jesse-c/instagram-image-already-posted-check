@@ -52,7 +52,7 @@ directly because Railway's legacy JSON/TOML config is being retired.
 ## Development and validation
 
 Use Python 3.12 and `uv sync --locked --group dev`, then `uv run --locked pytest`.
-`uv.lock` is authoritative; update it with the manifest and review transitive
+`uv.lock` is the only service lockfile; update it with the manifest and review transitive
 changes. Linux uses CPU-only PyTorch wheels. Torch, torchvision and NumPy are
 maintained together by Dependabot's uv ecosystem.
 
