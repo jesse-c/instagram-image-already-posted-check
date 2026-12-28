@@ -14,6 +14,7 @@ This is a simple service that can be called, with an image, to receive a list of
 | `PROFILE_NAME` | AWS profile name | - |
 | `AWS_ACCESS_KEY_ID` | AWS access key | - |
 | `AWS_SECRET_ACCESS_KEY` | AWS secret key | - |
+| `AWS_SESSION_TOKEN` | Session token when using temporary AWS credentials | - |
 | `UPLOAD` | Upload candidate images to S3 | `false` |
 | `HOST` | Service host | `::` |
 | `PORT` | Service port | `8800` |
