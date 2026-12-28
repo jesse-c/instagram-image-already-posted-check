@@ -1,19 +1,35 @@
 [project]
 name = "service"
 version = "0.1.0"
-description = "Add your description here"
+description = ""
 readme = "README.md"
 requires-python = "==3.12.*"
 dependencies = [
-    "boto3>=1.37.4",
-    "fastapi-structlog>=0.6.1",
-    "fastapi>=0.115.10",
-    "numpy>=2.2.3",
-    "pillow>=11.1.0",
-    "pydantic>=2.10.6",
-    "python-multipart>=0.0.20",
-    "structlog>=25.1.0",
-    "torch>=2.6.0",
-    "torchvision>=0.21.0",
-    "uvicorn>=0.34.0",
+    "boto3==1.42.88",
+    "fastapi-structlog==0.7.1",
+    "fastapi==0.135.3",
+    "numpy==2.4.4",
+    "pillow==13.0.0",
+    "pydantic==2.13.0",
+    "python-multipart==0.0.26",
+    "structlog==25.5.0",
+    "torch==2.11.0",
+    "torchvision==0.26.0",
+    "uvicorn==0.44.0",
 ]
+
+[dependency-groups]
+dev = ["pytest>=9,<10", "httpx>=0.28,<0.29"]
+
+# Railway runs inference on CPU; avoid downloading CUDA runtimes on Linux.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

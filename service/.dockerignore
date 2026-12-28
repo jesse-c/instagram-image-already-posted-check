@@ -1,2 +1,9 @@
 # Exclude the project virtual environment from image builds
 .venv
+data
+candidates
+*.pth
+.env
+.env.*
+.pytest_cache
+**/__pycache__

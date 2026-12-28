@@ -1,7 +1,11 @@
 import asyncio
 import concurrent.futures
+import gc
 import io
 import os
+import pickle
+import socket
+import tempfile
 from contextlib import asynccontextmanager
 from enum import Enum
 from typing import Any, List, Optional, Tuple
@@ -12,7 +16,8 @@ import structlog
 import torch
 import torch.nn.functional as F
 import base64
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi_structlog import BaseSettingsModel, LogSettings, setup_logger
 from PIL import Image
@@ -80,13 +85,21 @@ class ImageSimilarityModel:
     def _get_model(self):
         model_path = "resnet50_model.pth"
         if not os.path.exists(model_path):
-            model = models.resnet50(pretrained=True)
+            model = models.resnet50(weights=models.ResNet50_Weights.IMAGENET1K_V1)
             torch.save(model.state_dict(), model_path)
         else:
-            model = models.resnet50()
-            model.load_state_dict(torch.load(model_path))
+            model = models.resnet50(weights=None)
+            model.load_state_dict(
+                torch.load(model_path, weights_only=True, map_location="cpu")
+            )
         model.eval()
         model = torch.nn.Sequential(*list(model.children())[:-1])
+        # Keep the existing memory optimization opt-in during the upgrade;
+        # its ranking accuracy needs a separate comparison.
+        precision = os.getenv("MODEL_PRECISION", "float32")
+        if precision not in ("float32", "bfloat16"):
+            raise ValueError("MODEL_PRECISION must be float32 or bfloat16")
+        model = model.to(torch.bfloat16 if precision == "bfloat16" else torch.float32)
         return model
 
     def _get_preprocess(self):
@@ -102,12 +115,41 @@ class ImageSimilarityModel:
         )
 
     def _get_postprocess(self):
-        return lambda embedding_tensor: embedding_tensor.squeeze().numpy()
+        return (
+            lambda embedding_tensor: embedding_tensor.detach().float().cpu().reshape(-1)
+        )
+
+    @staticmethod
+    def validate_embedding(embedding):
+        if not isinstance(embedding, torch.Tensor):
+            raise ValueError("Embedding must be a tensor")
+        if tuple(embedding.shape) not in ((2048,), (1, 2048)):
+            raise ValueError(f"Invalid embedding shape: {tuple(embedding.shape)}")
+        embedding = embedding.detach().float().cpu().reshape(2048).contiguous()
+        if not torch.isfinite(embedding).all() or not torch.any(embedding != 0):
+            raise ValueError("Embedding must contain finite, nonzero features")
+        return embedding
+
+    @staticmethod
+    def save_embedding(embedding, filename):
+        """Replace one cache entry atomically, preserving it on write failure."""
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=os.path.dirname(filename), suffix=".tmp", delete=False
+            ) as handle:
+                temporary = handle.name
+                torch.save(embedding, handle)
+            os.replace(temporary, filename)
+        finally:
+            if temporary and os.path.exists(temporary):
+                os.unlink(temporary)
 
     def _get_combine(self):
         def combine(features):
-            features = [f if f.dim() == 2 else f.unsqueeze(0) for f in features]
-            features = torch.cat(features, dim=0)
+            if not features:
+                raise ValueError("Dataset contains no usable images")
+            features = torch.stack([self.validate_embedding(f) for f in features])
             return F.normalize(features, p=2, dim=1)
 
         return combine
@@ -125,26 +167,29 @@ class ImageSimilarityModel:
 
     async def load_dataset_local(self):
         image_dir = "data/images"
-        embeddings_dir = "data/embeddings_resnet50"
+        # New writes never replace the original S3/volume cache; rollback can use it.
+        embeddings_dir = "data/embeddings_resnet50_v2"
         os.makedirs(embeddings_dir, exist_ok=True)
-        image_files = [
-            f for f in os.listdir(image_dir) if f.lower().endswith((".jpg", ".jpeg"))
-        ]
+        image_files = sorted(
+            [f for f in os.listdir(image_dir) if f.lower().endswith((".jpg", ".jpeg"))]
+        )
 
-        tasks = [
-            self.load_and_process_image(
-                os.path.join(image_dir, img_file), embeddings_dir
-            )
-            for img_file in image_files
-        ]
+        semaphore = asyncio.Semaphore(2)
+
+        async def load_one(img_file):
+            async with semaphore:
+                return await self.load_and_process_image(
+                    os.path.join(image_dir, img_file), embeddings_dir
+                )
+
+        tasks = [load_one(img_file) for img_file in image_files]
         results = await asyncio.gather(*tasks)
 
         features = []
         valid_files = []
         for img_file, feature in zip(image_files, results):
-            if feature is not None:
-                features.append(feature)
-                valid_files.append(img_file)
+            features.append(feature)
+            valid_files.append(img_file)
 
         self.features = self.combine(features)
         self.valid_files = valid_files
@@ -210,7 +255,7 @@ class ImageSimilarityModel:
         except Exception as e:
             result = f"Error downloading {s3_file}: {str(e)}"
             logger.info(result)
-            return result
+            raise RuntimeError(result) from e
 
     def upload_candidate_image(self, image_data: bytes, filename: str) -> None:
         region_name: Optional[str] = os.getenv("REGION_NAME")
@@ -270,34 +315,71 @@ class ImageSimilarityModel:
             embeddings_dir, self.get_embedding_filename(image_path)
         )
 
-        if os.path.exists(embedding_file):
-            return torch.load(embedding_file)
+        legacy_file = os.path.join(
+            "data/embeddings_resnet50", self.get_embedding_filename(image_path)
+        )
+        for cached in (embedding_file, legacy_file):
+            if not os.path.exists(cached):
+                continue
+            try:
+                embedding = self.validate_embedding(
+                    torch.load(cached, weights_only=True, map_location="cpu")
+                )
+            except (
+                OSError,
+                ValueError,
+                RuntimeError,
+                EOFError,
+                pickle.UnpicklingError,
+            ) as exc:
+                logger.warning(
+                    "Rebuilding invalid embedding cache",
+                    filename=cached,
+                    error=str(exc),
+                )
+                continue
+            if cached != embedding_file:
+                self.save_embedding(embedding, embedding_file)
+            return embedding
 
         try:
-            embedding = await self.get_image_embeddings(image_path)
-            torch.save(embedding, embedding_file)
+            embedding = self.validate_embedding(
+                await self.get_image_embeddings(image_path)
+            )
+            self.save_embedding(embedding, embedding_file)
+            logger.info("Generated embedding", filename=image_path)
             return embedding
         except Exception as e:
-            print(f"Error processing {image_path}: {e}")
-            return None
+            raise RuntimeError(
+                f"Cannot load or regenerate embedding for {image_path}"
+            ) from e
 
     def get_embedding_filename(self, image_path: str):
         return os.path.splitext(os.path.basename(image_path))[0] + ".pt"
 
     async def get_image_embeddings(self, image_path: str):
-        image = Image.open(image_path).convert("RGB")
-        image_tensor = self.preprocess(image).unsqueeze(0)
-        with torch.no_grad():
-            embedding = await asyncio.to_thread(self.model, image_tensor)
-            return self.postprocess(embedding)
+        with Image.open(image_path) as image:
+            image_tensor = (
+                self.preprocess(image.convert("RGB"))
+                .unsqueeze(0)
+                .to(next(self.model.parameters()).dtype)
+            )
+        return await asyncio.to_thread(self.encode_image, image_tensor)
+
+    def encode_image(self, image_tensor):
+        # Grad/inference state is thread-local, so enter it inside the worker.
+        with torch.inference_mode():
+            return self.validate_embedding(self.postprocess(self.model(image_tensor)))
 
     async def compare_new_image(self, image: Image.Image, top_k: int = TOP_K):
-        image_tensor = self.preprocess(image).unsqueeze(0)
-        with torch.no_grad():
-            embedding = await asyncio.to_thread(self.model, image_tensor)
-            new_feature = torch.from_numpy(self.postprocess(embedding)).unsqueeze(0)
+        image_tensor = (
+            self.preprocess(image).unsqueeze(0).to(next(self.model.parameters()).dtype)
+        )
+        new_feature = (
+            await asyncio.to_thread(self.encode_image, image_tensor)
+        ).unsqueeze(0)
 
-        similarities = torch.mm(new_feature, self.features.t()).squeeze()
+        similarities = torch.mm(new_feature, self.features.t()).reshape(-1)
         similarities_np = similarities.cpu().numpy()
 
         top_indices = np.argsort(similarities_np)[::-1][:top_k]
@@ -329,21 +411,42 @@ image_similarity_model = None
 async def lifespan(app: FastAPI):
     # Load the ML model
     global image_similarity_model
-    image_similarity_model = ImageSimilarityModel()
-    source = Source(os.getenv("SOURCE"))
-    await image_similarity_model.load_dataset(source)
-    yield
-    # Clean up the ML models and release the resources
     image_similarity_model = None
+    try:
+        candidate = ImageSimilarityModel()
+        source = Source(os.getenv("SOURCE", "local"))
+        await candidate.load_dataset(source)
+        image_similarity_model = candidate
+        # Preserve the existing startup memory cleanup.
+        gc.collect()
+        yield
+    finally:
+        image_similarity_model = None
 
 
 app = FastAPI(lifespan=lifespan)
 
-app.mount("/images", StaticFiles(directory="data/images"), name="images")
+app.mount(
+    "/images", StaticFiles(directory="data/images", check_dir=False), name="images"
+)
+
+
+@app.get("/healthz")
+async def healthz():
+    ready = (
+        image_similarity_model is not None
+        and image_similarity_model.features is not None
+        and bool(image_similarity_model.valid_files)
+    )
+    return JSONResponse(
+        {"status": "ready" if ready else "loading"}, status_code=200 if ready else 503
+    )
 
 
 @app.post("/predict", response_model=PredictionResponse)
 async def predict(image: UploadFile = File(...)):
+    if image_similarity_model is None:
+        raise HTTPException(status_code=503, detail="Model is not ready")
     logger.info("Loading image...")
     contents = await image.read()
     img = Image.open(io.BytesIO(contents)).convert("RGB")
@@ -362,6 +465,17 @@ async def predict(image: UploadFile = File(...)):
     return {"similar_images": similar_images}
 
 
+def create_listener(host, port):
+    # asyncio's default IPv6 listener is IPv6-only. Railway's public proxy
+    # also needs IPv4 while the site's private client uses IPv6.
+    if host == "::":
+        return socket.create_server(
+            (host, port), family=socket.AF_INET6, dualstack_ipv6=True
+        )
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    return socket.create_server((host, port), family=family)
+
+
 if __name__ == "__main__":
     import uvicorn
 
@@ -370,7 +484,7 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", 8800))
     host = os.getenv("HOST", "::")  # or IPv4: 0.0.0.0
 
-    uvicorn.run(
+    config = uvicorn.Config(
         app,
         host=host,
         port=port,
@@ -381,3 +495,5 @@ if __name__ == "__main__":
             "disable_existing_loggers": False,
         },
     )
+    with create_listener(host, port) as listener:
+        uvicorn.Server(config).run(sockets=[listener])

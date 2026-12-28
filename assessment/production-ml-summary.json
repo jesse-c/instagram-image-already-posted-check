@@ -1,0 +1,8 @@
+{
+  "bucket": "instagram-image-already-posted-check",
+  "region": "eu-west-1",
+  "tested_queries": 20,
+  "all_actual_prediction_rankings_match": true,
+  "maximum_top5_score_delta": 7.62939453125e-06,
+  "all_returned_images_valid": true
+}
