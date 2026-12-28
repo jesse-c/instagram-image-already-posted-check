@@ -65,6 +65,4 @@ docker build --platform linux/amd64 -t instagram-checker .
 ```
 
 Keep `data/`, credentials, local virtualenvs and uploaded candidate files out of
-the image. To check a running isolated container against the production S3 copy,
-use `scripts/check_prediction_http.py` from the repository root. See
-`ML-UPGRADE-PLAN.md` for validation evidence and rollout/rollback details.
+the image.
