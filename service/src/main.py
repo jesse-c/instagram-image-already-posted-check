@@ -44,6 +44,7 @@ def get_client(
             region_name=region_name,
             aws_access_key_id=aws_access_key_id,
             aws_secret_access_key=aws_secret_access_key,
+            aws_session_token=os.getenv("AWS_SESSION_TOKEN"),
         )
     else:
         raise ValueError("neither authentication method provided")

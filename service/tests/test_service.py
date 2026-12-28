@@ -204,6 +204,26 @@ def test_s3_download_failure_is_not_silently_ignored():
         )
 
 
+def test_temporary_s3_credentials_include_session_token(monkeypatch):
+    monkeypatch.setenv("AWS_SESSION_TOKEN", "temporary-test-token")
+    captured = {}
+
+    def client(service, **kwargs):
+        captured.update(kwargs)
+        return service
+
+    monkeypatch.setattr(main.boto3, "client", client)
+    assert (
+        main.get_client(
+            "eu-west-1",
+            aws_access_key_id="test-key",
+            aws_secret_access_key="test-secret",
+        )
+        == "s3"
+    )
+    assert captured["aws_session_token"] == "temporary-test-token"
+
+
 @pytest.mark.skipif(
     not socket.has_dualstack_ipv6(), reason="Dual-stack IPv6 unavailable"
 )
