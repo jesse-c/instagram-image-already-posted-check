@@ -1,34 +1,24 @@
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
+FROM python:3.12-slim-bookworm AS base
 
-# Enable bytecode compilation
-ENV UV_COMPILE_BYTECODE=1
-
-# Copy from the cache instead of linking since it's a mounted volume
-ENV UV_LINK_MODE=copy
-
+FROM base AS builder
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
-
-ADD pyproject.toml uv.lock /app
-
-RUN uv sync --frozen --no-install-project --no-dev
-
-ADD . /app
-
-RUN uv sync --frozen --no-dev
-
-# Then, use a final image without uv
-FROM python:3.12-slim-bookworm
-
-# Copy the application from the builder
-COPY --from=builder --chown=app:app /app /app
-
-WORKDIR /app
-
-# Place executables in the environment at the front of the path
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --locked --no-install-project --no-dev
 ENV PATH="/app/.venv/bin:$PATH"
+RUN python -c "import torch; from torchvision.models import resnet50, ResNet50_Weights; model = resnet50(weights=ResNet50_Weights.IMAGENET1K_V1, progress=False); torch.save(model.state_dict(), 'resnet50_model.pth')"
+COPY src ./src
 
-# Download the model
-RUN python -c "import torch; import torchvision.models as models; model = models.resnet50(pretrained=True); torch.save(model.state_dict(), 'resnet50_model.pth')"
+FROM builder AS test
+RUN uv sync --locked --group dev
+COPY tests ./tests
+RUN python -m pytest -q
 
-# Run app.py when the container launches
+FROM base AS runtime
+WORKDIR /app
+COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /app/src /app/src
+COPY --from=builder /app/resnet50_model.pth /app/resnet50_model.pth
+ENV PATH="/app/.venv/bin:$PATH" OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
 CMD ["python", "src/main.py"]
