@@ -21,6 +21,11 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # Major migrations need a separate compatibility review. In particular,
+    # fastapi-structlog 0.7 requires structlog <26.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       ml-stack:
         patterns: ["torch", "torchvision", "numpy"]
