@@ -1,30 +1,35 @@
-[tool.poetry]
+[project]
 name = "instagram-image-already-posted-check"
 version = "0.1.0"
 description = ""
-authors = ["Jesse Claven <jesse.claven@me.com>"]
 readme = "README.md"
-package-mode = false
+requires-python = ">=3.10,<3.11"
+dependencies = [
+  "pillow>=10.4.0,<11",
+  "matplotlib>=3.9,<4",
+  "numpy<2",
+  "clip-benchmark>=1.4.0",
+  "datasets>=2.8.0",
+  "open-clip-torch>=2.20.0",
+  "timm>=0.9.5",
+  "torch==1.13.1",
+  "torchvision==0.14.1",
+  "mobileclip",
+  "tqdm>=4.66.5,<5",
+  "onnxruntime>=1.19.2,<2",
+  "mlx>=0.18.0,<0.19; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "fastapi>=0.115.0,<0.116",
+  "uvicorn>=0.31.0,<0.32",
+  "python-multipart>=0.0.12,<0.0.13",
+  "pydantic>=2.9.2,<3",
+]
 
-[tool.poetry.dependencies]
-python = "^3.10"
-pillow = "^10.4.0"
-numpy = "<2"
-clip-benchmark = ">=1.4.0"
-datasets = ">=2.8.0"
-open-clip-torch = ">=2.20.0"
-timm = ">=0.9.5"
-torch = "^1.13.1"
-torchvision = "^0.14.1"
-mobileclip = {path = "/Users/jesse/src/github.com/apple/ml-mobileclip", develop = true}
-tqdm = "^4.66.5"
-onnxruntime = "^1.19.2"
-mlx = "^0.18.0"
-fastapi = "^0.115.0"
-uvicorn = "^0.31.0"
-python-multipart = "^0.0.12"
-pydantic = "^2.9.2"
+[tool.uv]
+package = false
+override-dependencies = [
+  "torch==1.13.1",
+  "torchvision==0.14.1",
+]
 
-[build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+[tool.uv.sources]
+mobileclip = { git = "https://github.com/apple/ml-mobileclip.git", rev = "1140b8d" }
