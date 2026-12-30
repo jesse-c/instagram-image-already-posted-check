@@ -14,12 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-model:
-    name: Test model
+  test:
+    name: Test
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: model
 
     steps:
       - name: Check out repository
@@ -29,45 +26,28 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
-          working-directory: model
           enable-cache: true
 
-      - name: Install dependencies
+      - name: Install model dependencies
+        working-directory: model
         run: uv sync --locked
 
       - name: Run model tests
+        working-directory: model
         run: uv run --locked pytest -q
 
-  test-service:
-    name: Test service
-    runs-on: ubuntu-latest
-    defaults:
-      run:
+      - name: Install service dependencies
         working-directory: service
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.14.0"
-          working-directory: service
-          enable-cache: true
-
-      - name: Install dependencies
         run: uv sync --locked --group dev
 
-      - name: Run tests
+      - name: Run service tests
+        working-directory: service
         run: uv run --locked pytest -q
 
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs:
-      - test-model
-      - test-service
+    needs: test
 
     steps:
       - name: Check out repository
