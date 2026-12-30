@@ -109,7 +109,7 @@ async def load_and_process_image(
         if os.path.exists(embedding_file):
             return torch.load(embedding_file)
 
-        embedding = get_image_embeddings(
+        embedding = await get_image_embeddings(
             image_path,
             preprocess,
             model,
