@@ -1,12 +1,17 @@
-import mlx.core as mx
-import mlx.nn as nn
-import mlx.optimizers as optim
-import numpy as np
-from PIL import Image
 import os
 
+import numpy as np
+from PIL import Image
 
-class OneToManySimilarityModel(nn.Module):
+try:
+    import mlx.core as mx
+    import mlx.nn as nn
+    import mlx.optimizers as optim
+except ImportError:
+    mx = nn = optim = None
+
+
+class OneToManySimilarityModel(nn.Module if nn is not None else object):
     def __init__(self, num_reference_images):
         super().__init__()
         # Initialize ResNet-50 equivalent (simplified for this example)
