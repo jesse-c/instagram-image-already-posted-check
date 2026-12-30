@@ -12,7 +12,6 @@ from tqdm.asyncio import tqdm_asyncio
 
 
 class Model(Enum):
-    MobileCLIP = "mobileclip"
     ResNet50 = "resnet50"
 
 
@@ -28,29 +27,6 @@ class ResNet50Wrapper(torch.nn.Module):
 
 def get_model(model):
     match model:
-        case Model.MobileCLIP:
-            import mobileclip
-
-            model, _, preprocess = mobileclip.create_model_and_transforms(
-                "mobileclip_s2",
-                pretrained=os.getenv("PRETRAINED_MOBILECLIP"),
-            )
-
-            def preprocess(image_path):
-                image = Image.open(image_path).convert("RGB")
-                image_tensor = preprocess(image).unsqueeze(0)
-
-                return image_tensor
-
-            def identity(x):
-                return x
-
-            def combine(features):
-                features = torch.cat(features)
-                features = F.normalize(features, p=2, dim=1)
-                return features
-
-            return model, preprocess, identity, combine
         case Model.ResNet50:
             model = models.resnet50(pretrained=True)
             model.eval()  # Set to evaluation mode
