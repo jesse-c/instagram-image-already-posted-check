@@ -175,7 +175,9 @@ class ImageSimilarityModel:
             [f for f in os.listdir(image_dir) if f.lower().endswith((".jpg", ".jpeg"))]
         )
 
-        semaphore = asyncio.Semaphore(2)
+        # Keep embedding reads/validation off the event loop and allow enough
+        # parallelism to hide local I/O latency during a cold start.
+        semaphore = asyncio.Semaphore(32)
 
         async def load_one(img_file):
             async with semaphore:
@@ -225,25 +227,28 @@ class ImageSimilarityModel:
         os.makedirs(local_image_dir, exist_ok=True)
         os.makedirs(local_embeddings_dir, exist_ok=True)
 
-        # Download images
-        logger.info("Downloading images from S3...")
-        self.download_s3_folder(
-            s3_client,
-            bucket_name,
-            "images/",
-            local_image_dir,
+        # Images and embeddings are independent. Fetch them together so the
+        # serial S3 pauses do not add to cold-start latency.
+        logger.info("Downloading images and embeddings from S3 in parallel...")
+        await asyncio.gather(
+            asyncio.to_thread(
+                self.download_s3_folder,
+                s3_client,
+                bucket_name,
+                "images/",
+                local_image_dir,
+                max_workers=32,
+            ),
+            asyncio.to_thread(
+                self.download_s3_folder,
+                s3_client,
+                bucket_name,
+                "embeddings_resnet50/",
+                local_embeddings_dir,
+                max_workers=32,
+            ),
         )
-        logger.info("Downloaded images from S3...")
-
-        # Download embeddings
-        logger.info("Downloading embeddings from S3...")
-        self.download_s3_folder(
-            s3_client,
-            bucket_name,
-            "embeddings_resnet50/",
-            local_embeddings_dir,
-        )
-        logger.info("Downloaded embeddings from S3...")
+        logger.info("Downloaded images and embeddings from S3...")
 
         # Load the dataset from local files
         await self.load_dataset_local()
