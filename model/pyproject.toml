@@ -8,18 +8,9 @@ dependencies = [
   "pillow>=10.4.0,<11",
   "matplotlib>=3.9,<4",
   "numpy<2",
-  "clip-benchmark>=1.4.0",
-  "datasets>=2.8.0",
-  "open-clip-torch>=2.20.0",
-  "timm>=0.9.5",
-  "torch==1.13.1",
-  "torchvision==0.14.1",
+  "torch>=2.1,<3",
+  "torchvision>=0.16,<1",
   "tqdm>=4.66.5,<5",
-  "onnxruntime>=1.19.2,<2",
-  "fastapi>=0.115.0,<0.116",
-  "uvicorn>=0.31.0,<0.32",
-  "python-multipart>=0.0.12,<0.0.13",
-  "pydantic>=2.9.2,<3",
 ]
 
 [dependency-groups]
@@ -27,20 +18,6 @@ dev = ["pytest>=8,<10"]
 
 [tool.uv]
 package = false
-override-dependencies = [
-  "torch==1.13.1",
-  "torchvision==0.14.1",
-]
-
-[project.optional-dependencies]
-mobileclip = ["mobileclip"]
-mlx = [
-    "mlx>=0.18.0,<0.19 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
-]
-
-[tool.uv.sources]
-mobileclip = { git = "https://github.com/apple/ml-mobileclip.git", rev = "1140b8d" }
-
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
