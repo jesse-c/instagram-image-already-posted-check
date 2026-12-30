@@ -3,7 +3,6 @@ import os
 from enum import Enum
 
 import matplotlib.pyplot as plt
-import mobileclip
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -30,6 +29,8 @@ class ResNet50Wrapper(torch.nn.Module):
 def get_model(model):
     match model:
         case Model.MobileCLIP:
+            import mobileclip
+
             model, _, preprocess = mobileclip.create_model_and_transforms(
                 "mobileclip_s2",
                 pretrained=os.getenv("PRETRAINED_MOBILECLIP"),
