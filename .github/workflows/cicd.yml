@@ -14,8 +14,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test
+  test-model:
+    name: Test model
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: model
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          working-directory: model
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --extra mobileclip
+
+      - name: Run model tests
+        run: uv run --locked pytest -q
+
+  test-service:
+    name: Test service
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -41,7 +65,9 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: test
+    needs:
+      - test-model
+      - test-service
 
     steps:
       - name: Check out repository
