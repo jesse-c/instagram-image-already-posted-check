@@ -1,21 +1,52 @@
-name: CI/CD
+name: CI
 
 on:
-  push:
-    branches: [ "main" ]
   pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
+  test:
+    name: Test
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: service
 
     steps:
-    - uses: actions/checkout@v7
+      - name: Check out repository
+        uses: actions/checkout@v7
 
-    - name: Test Linux image and model cache compatibility
-      working-directory: ./service
-      run: docker build --target test -t image-similarity-tests:${{ github.sha }} .
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          working-directory: service
+          enable-cache: true
 
-    - name: Build Docker image
-      working-directory: ./service
-      run: docker build -t image-similarity-service:${{ github.sha }} .
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      - name: Run tests
+        run: uv run --locked pytest -q
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Build image
+        working-directory: service
+        run: docker build --pull -t image-similarity-service:${{ github.sha }} .
