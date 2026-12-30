@@ -31,7 +31,9 @@ override-dependencies = [
 
 [project.optional-dependencies]
 mobileclip = ["mobileclip"]
-mlx = ["mlx>=0.18.0,<0.19; sys_platform == 'darwin' and platform_machine == 'arm64'"]
+mlx = [
+    "mlx>=0.18.0,<0.19 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
+]
 
 [tool.uv.sources]
 mobileclip = { git = "https://github.com/apple/ml-mobileclip.git", rev = "1140b8d" }
