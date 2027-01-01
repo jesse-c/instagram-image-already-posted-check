@@ -8,7 +8,7 @@ dependencies = [
     "boto3==1.45.8",
     "fastapi-structlog==0.7.1",
     "fastapi==0.168.5",
-    "numpy>=2.5.5,<3",
+    "numpy>=2.6.0,<3",
     "pillow==13.0.0",
     "pydantic==2.14.4",
     "python-multipart==0.0.37",
